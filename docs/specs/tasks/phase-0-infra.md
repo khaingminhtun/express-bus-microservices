@@ -97,7 +97,7 @@ express-bus-microservices/
   - `pg-geo` (`postgis/postgis:18-3.7-alpine`, `data_net`) — mount volume at `/var/lib/postgresql` and mount `infra/postgres-geo/init-postgis.sql` at `/docker-entrypoint-initdb.d/01-init-postgis.sql:ro`.
   - `redis` (`redis:7-alpine`, `data_net`) — enable AOF persistence (`--appendonly yes`).
   - `nats` (`nats:2.10-alpine`, `data_net`) — enable JetStream with `-c /etc/nats/nats-server.conf`.
-  - `rustfs` (`rustfs/rustfs:latest`, `data_net`) — expose S3 API on `127.0.0.1:9000` and Web Console on `127.0.0.1:9001` (`RUSTFS_CONSOLE_ENABLE=true`, named volume `rustfs_data:/data`, healthcheck on `http://127.0.0.1:9000/health`), plus one-shot `rustfs-init` (`minio/mc:latest`) to automatically create buckets: `kyc-docs`, `bus-defects`, `payment-slips`, and `road-alerts`.
+  - `rustfs` (`rustfs/rustfs:latest`, `data_net`) — expose S3 API on `127.0.0.1:9000` and Web Console on `127.0.0.1:9001` (`RUSTFS_CONSOLE_ENABLE=true`, named volume `rustfs_data:/data`, healthcheck on `http://127.0.0.1:9000/health`), plus one-shot `rustfs-init` (`amazon/aws-cli:latest`) using the RustFS credentials as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` with `AWS_DEFAULT_REGION=us-east-1`. Against `http://rustfs:9000`, check each bucket with `s3api head-bucket`, create missing buckets with `s3 mb`, and verify the bucket list with `s3 ls`. The required buckets are `kyc-docs`, `bus-defects`, `payment-slips`, and `road-alerts`.
   - `kong` (`kong:3.9`, `edge_net` + `service_net`) — DB-less declarative mode mounting `gateway/kong.yml`.
 
 ### Task 0.3 — Database & NATS Init Scripts

@@ -86,9 +86,8 @@ services:
     image: rustfs/rustfs:latest
     command: ["/data"]
     environment:
-      <<: &rustfs-credentials
-        RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfs_dev_access}
-        RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfs_dev_secret}
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfs_dev_access}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfs_dev_secret}
       RUSTFS_ADDRESS: ":9000"
       RUSTFS_CONSOLE_ADDRESS: ":9001"
       RUSTFS_CONSOLE_ENABLE: "true"
@@ -104,8 +103,11 @@ services:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
 
   rustfs-init:
-    image: ${RUSTFS_INIT_IMAGE:-minio/mc:latest}
-    environment: *rustfs-credentials
+    image: amazon/aws-cli:latest
+    environment:
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:-rustfs_dev_access}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:-rustfs_dev_secret}
+      AWS_DEFAULT_REGION: us-east-1
     networks:
       - data_net
     depends_on:
@@ -114,8 +116,11 @@ services:
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
-        mc alias set --path on local http://rustfs:9000 "$$RUSTFS_ACCESS_KEY" "$$RUSTFS_SECRET_KEY"
-        mc mb --ignore-existing local/kyc-docs local/bus-defects local/payment-slips local/road-alerts
+        for bucket in kyc-docs bus-defects payment-slips road-alerts; do
+          aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket "$$bucket" ||
+            aws --endpoint-url http://rustfs:9000 s3 mb "s3://$$bucket"
+        done
+        aws --endpoint-url http://rustfs:9000 s3 ls
 
   kong:
     image: kong:3.9
