@@ -1,0 +1,27 @@
+version: "2"
+
+linters:
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        hexagonal-core:
+          list-mode: lax
+          files:
+            - "**/internal/core/**"
+          deny:
+            - pkg: github.com/jackc/pgx
+              desc: Keep PostgreSQL drivers and types in the outbound adapter.
+            - pkg: github.com/sqlc-dev/sqlc
+              desc: Keep SQL tooling and generated models in the outbound adapter.
+            - pkg: github.com/nats-io/nats.go
+              desc: Keep messaging dependencies in the adapters.
+            - pkg: github.com/redis/go-redis
+              desc: Keep Redis dependencies in the adapters.
+            - pkg: github.com/go-chi/chi
+              desc: Keep routing dependencies in the inbound HTTP adapter.
+            - pkg: github.com/aws/aws-sdk-go-v2
+              desc: Keep object storage dependencies in the outbound adapter.
+            - pkg: github.com/paulmach/orb
+              desc: Use pure Go domain types for coordinates in the core.

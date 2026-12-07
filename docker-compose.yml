@@ -1,0 +1,158 @@
+x-healthcheck-defaults: &healthcheck-defaults
+  interval: 5s
+  timeout: 3s
+  retries: 12
+  start_period: 10s
+
+services:
+  pg-core:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${PG_CORE_USER:-postgres}
+      POSTGRES_PASSWORD: ${PG_CORE_PASSWORD:-core_dev_pass}
+      POSTGRES_DB: postgres
+    networks:
+      - data_net
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pg_core_data:/var/lib/postgresql
+      - type: bind
+        source: ./infra/postgres-core/init-dbs.sql
+        target: /docker-entrypoint-initdb.d/01-init-dbs.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+
+  pg-geo:
+    image: postgis/postgis:18-3.7-alpine
+    environment:
+      POSTGRES_USER: ${PG_GEO_USER:-postgres}
+      POSTGRES_PASSWORD: ${PG_GEO_PASSWORD:-geo_dev_pass}
+      POSTGRES_DB: postgres
+    networks:
+      - data_net
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pg_geo_data:/var/lib/postgresql
+      - type: bind
+        source: ./infra/postgres-geo/init-postgis.sql
+        target: /docker-entrypoint-initdb.d/01-init-postgis.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    networks:
+      - data_net
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "redis-cli", "ping"]
+
+  nats:
+    image: nats:2.10-alpine
+    command: ["-c", "/etc/nats/nats-server.conf"]
+    networks:
+      - data_net
+    ports:
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
+    volumes:
+      - nats_data:/data
+      - type: bind
+        source: ./infra/nats/nats-server.conf
+        target: /etc/nats/nats-server.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    command: ["/data"]
+    environment:
+      <<: &rustfs-credentials
+        RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfs_dev_access}
+        RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfs_dev_secret}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+    networks:
+      - data_net
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - rustfs_data:/data
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+
+  rustfs-init:
+    image: ${RUSTFS_INIT_IMAGE:-minio/mc:latest}
+    environment: *rustfs-credentials
+    networks:
+      - data_net
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc alias set --path on local http://rustfs:9000 "$$RUSTFS_ACCESS_KEY" "$$RUSTFS_SECRET_KEY"
+        mc mb --ignore-existing local/kyc-docs local/bus-defects local/payment-slips local/road-alerts
+
+  kong:
+    image: kong:3.9
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /etc/kong/kong.yml
+    networks:
+      - edge_net
+      - service_net
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - type: bind
+        source: ./gateway/kong.yml
+        target: /etc/kong/kong.yml
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      # Compose --wait uses the bucket job's exit status with this condition.
+      rustfs-init:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "kong", "health"]
+
+networks:
+  edge_net:
+    driver: bridge
+  service_net:
+    driver: bridge
+  data_net:
+    driver: bridge
+
+volumes:
+  pg_core_data:
+  pg_geo_data:
+  redis_data:
+  nats_data:
+  rustfs_data:

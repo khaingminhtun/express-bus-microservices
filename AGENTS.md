@@ -18,7 +18,7 @@ This file defines the mandatory rules for all AI Coding Agents working on `expre
   - `pg-geo` (`postgis/postgis:18-3.7-alpine`): `tracking_db` (dedicated server for GPS and PostGIS spatial queries)
   - `Redis`: DB 0 (Auth OTP, `tv:<user_id>`, Rate Limit) | DB 1 (15-min Seat Lock) | DB 2 (Live Bus GEO)
   - `NATS JetStream`: Stream `LOGISTICS`, Subjects `logistics.>`
-  - `Object Storage`: MinIO (Dev) / Cloudflare R2 (Prod) — S3 Presigned URLs only
+  - `Object Storage`: RustFS (Dev) / Cloudflare R2 (Prod) — S3 Presigned URLs only
 
 ---
 
@@ -29,7 +29,7 @@ Do not introduce alternative frameworks. Use only the following packages consist
 - **PostgreSQL & PostGIS:** `github.com/jackc/pgx/v5` (`pgxpool`), `sqlc`, `github.com/pressly/goose/v3`, `github.com/paulmach/orb`
 - **Redis & NATS:** `github.com/redis/go-redis/v9`, `github.com/nats-io/nats.go` (`jetstream`)
 - **Security & Auth:** `github.com/golang-jwt/jwt/v5` (EdDSA/RS256), `google.golang.org/api/idtoken`, `golang.org/x/crypto/bcrypt`, `github.com/google/uuid` (`uuid.NewV7()`)
-- **Object Storage:** `github.com/aws/aws-sdk-go-v2/service/s3` (MinIO & Cloudflare R2 Presigned URLs)
+- **Object Storage:** `github.com/aws/aws-sdk-go-v2/service/s3` (RustFS & Cloudflare R2 Presigned URLs)
 - **Resilience, Config & Logging:** `github.com/sony/gobreaker/v2`, `golang.org/x/sync/errgroup`, `log/slog` (stdlib), `github.com/caarlos0/env/v11`
 - **Testing & Linting:** `github.com/stretchr/testify`, `testcontainers-go`, `golangci-lint`
 
@@ -55,7 +55,7 @@ Do not introduce alternative frameworks. Use only the following packages consist
 - **Transactional Outbox:** Always write business state updates AND insert into `outbox_events` within the **same `pgx.Tx` transaction**.
 - **Idempotent Consumers:** Every service consuming NATS events (`notification-service`, `booking-parcel-service`) MUST check `processed_events` (`INSERT ... ON CONFLICT DO NOTHING`) before processing.
 - **Stateless Auth:** Only `auth-admin-service` holds `JWT_PRIVATE_KEY`. All other services must verify tokens statelessly via `pkg/jwtauth` using `JWT_PUBLIC_KEY` + Redis `tv:<user_id>`.
-- **Direct Uploads:** Never proxy images or PDFs through Go backends. Generate Presigned URLs via `pkg/storage` so clients upload directly to MinIO/R2.
+- **Direct Uploads:** Never proxy images or PDFs through Go backends. Generate Presigned URLs via `pkg/storage` so clients upload directly to RustFS/R2.
 
 ---
 
