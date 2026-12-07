@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := vet-pkg
 
-PKG_MODULES := events outbox jwtauth storage
+PKG_MODULES := $(notdir $(patsubst %/go.mod,%,$(wildcard pkg/*/go.mod)))
 TIDY_TARGETS := $(addprefix tidy-,$(PKG_MODULES))
 VET_TARGETS := $(addprefix vet-,$(PKG_MODULES))
 TEST_TARGETS := $(addprefix test-,$(PKG_MODULES))
