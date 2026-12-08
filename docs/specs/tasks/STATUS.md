@@ -1,12 +1,37 @@
-Update `docs/specs/tasks/STATUS.md` to reflect the verified 2-BFF + Internal HTTP architecture:
+# Phase 0 status
 
-1. Under Task 0.1 notes, add that the 2 stateless BFF skeletons (`services/mobile-bff` and `services/web-bff`) are also in place.
-2. Under Task 0.4 notes, update the verified Kong state to the 3 active routes (`/api/v1/mobile` -> `http://mobile-bff:4010`, `/api/v1/web` -> `http://web-bff:4011`, `/ws/tracking` -> `http://tracking-eta-service:4004`, all `strip_path: false`) plus global CORS and 120 req/min rate limiting.
-3. Under `## Roadmap`, list all remaining phases in order:
-   - [ ] Phase 1 — `auth-admin-service` (`:4001`, `auth_db`)
-   - [ ] Phase 2 — `fleet-service` (`:4002`, `fleet_db`)
-   - [ ] Phase 3 — `booking-parcel-service` (`:4003`, `booking_db`) & `notification-service` (Worker, `notif_db`)
-   - [ ] Phase 4 — `tracking-eta-service` (`:4004`, `tracking_db`)
-   - [ ] Phase 5 — `mobile-bff` (`:4010`) & `web-bff` (`:4011`) over internal HTTP/JSON
+- [x] Task 0.1 — Monorepo skeleton, service folders, Makefile, and linter
+- [x] Task 0.2 — Docker Compose and networks
+- [x] Task 0.3 — Database and NATS initialization
+- [x] Task 0.4 — Kong API Gateway configuration
+- [x] Task 0.5 — Shared Go packages and unit tests
 
-Documentation sync only—do not modify code or Docker configs.
+Task 0.1 verification confirmed that Go resolves all four workspace modules, all five service skeletons contain their 40 `.gitkeep` files, and all eight Make targets expand correctly. `make tidy-pkg` completed with empty-module warnings. Go reported no packages for vet or race tests. Task 0.5 added the package source and tests. The architecture update also added the two stateless skeletons, `services/mobile-bff` and `services/web-bff`.
+
+`make infra-up` passed. Compose reported pg-core, pg-geo, redis, nats, rustfs, and kong healthy, with Redis bound to `127.0.0.1:6379`. The AWS CLI initializer created all four buckets and exited 0. Its final `s3 ls` listed `kyc-docs`, `bus-defects`, `payment-slips`, and `road-alerts`.
+
+Task 0.3 verification passed. Each core database owner connected to its own database, and PostgreSQL denied an actual connection from `auth_user` to `booking_db`. In `tracking_db`, `tracking_user` successfully queried PostGIS 3.7 and generated a UUIDv7. The host's NATS monitoring endpoint returned JetStream statistics at `/jsz`.
+
+Task 0.4 verification passed. After the architecture update, Kong restarted healthy. Its Admin API listed three active paths with `strip_path: false`. The configured upstreams are `/api/v1/mobile` → `http://mobile-bff:4010`, `/api/v1/web` → `http://web-bff:4011`, and `/ws/tracking` → `http://tracking-eta-service:4004`. Global CORS and rate limiting at 120 requests per minute are configured.
+
+Task 0.5 verification passed. `make tidy-pkg && make vet-pkg && make test-pkg` succeeded for events, outbox, jwtauth, and storage with the race detector enabled for every test run.
+
+- [x] Phase 0 complete
+
+## Phase 1 status
+
+- [x] Task 1.1 — Auth module, sqlc configuration, and Goose migrations
+- [ ] Task 1.2 — Pure Go domain, ports, and services
+- [ ] Task 1.3 — Outbound adapters and generated SQL queries
+- [ ] Task 1.4 — Internal HTTP handlers and API startup
+- [ ] Task 1.5 — Integration tests and direct HTTP verification
+
+Task 1.1 verification passed. Go lists the auth service and all four shared workspace modules. Goose applied versions 1 and 2 to `auth_db` as `auth_user`. PostgreSQL confirmed the five application tables (`users`, `gates`, `refresh_tokens`, `auth_audit_logs`, and `outbox_events`) and the valid ascending `outbox_events` index on `created_at` where `published_at IS NULL`. In a rolled-back transaction, `auth_user` inserted an audit row and PostgreSQL denied both an update and a delete on that row. The role also lacks `TRUNCATE` permission. The service module contains no Go packages yet, so vet and race testing have no packages to check.
+
+## Roadmap
+
+- [ ] Phase 1 — `auth-admin-service` (`:4001`, `auth_db`)
+- [ ] Phase 2 — `fleet-service` (`:4002`, `fleet_db`)
+- [ ] Phase 3 — `booking-parcel-service` (`:4003`, `booking_db`) & `notification-service` (worker, `notif_db`)
+- [ ] Phase 4 — `tracking-eta-service` (`:4004`, `tracking_db`)
+- [ ] Phase 5 — `mobile-bff` (`:4010`) & `web-bff` (`:4011`) over internal HTTP/JSON

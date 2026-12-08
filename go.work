@@ -5,4 +5,5 @@ use (
 	./pkg/jwtauth
 	./pkg/outbox
 	./pkg/storage
+	./services/auth-admin-service
 )
