@@ -17,3 +17,7 @@ Task 0.4 verification passed. Kong's Admin API listed all five routes covering t
 Task 0.5 verification passed. `make tidy-pkg && make vet-pkg && make test-pkg` succeeded for events, outbox, jwtauth, and storage with the race detector enabled for every test run.
 
 - [x] Phase 0 complete
+
+## Roadmap
+
+- [ ] Phase 5 — Implement `mobile-bff` for the Passenger/Driver Flutter App and `web-bff` for the Gate & Super Admin Web. Both call domain services over internal HTTP/JSON.

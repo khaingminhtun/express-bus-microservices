@@ -4,15 +4,18 @@ This file defines the mandatory rules for all AI Coding Agents working on `expre
 
 ---
 
-## 1. System Architecture (No BFF)
+## 1. System Architecture (2-BFF + Internal HTTP)
 - **Workspace:** Go 1.26+ (`go.work` Monorepo)
 - **Architecture:** Hexagonal Architecture (Ports & Adapters) + Event-Driven (Transactional Outbox + NATS JetStream)
-- **API Gateway (NO BFF):** Never introduce a BFF layer. Kong API Gateway must route directly by path to the 4 Go HTTP microservices:
+- Kong routes `/api/v1/mobile` to `mobile-bff:4010` for the Passenger/Driver Flutter App and `/api/v1/web` to `web-bff:4011` for the Gate & Super Admin Web.
+- Both BFFs are stateless and have no PostgreSQL database. They use `github.com/go-chi/chi/v5` for routing, `golang.org/x/sync/errgroup` for concurrent calls, `github.com/sony/gobreaker/v2` for circuit breakers, and `pkg/jwtauth` for authentication.
+- Kong routes `/ws/tracking` directly to `tracking-eta-service:4004`, bypassing both BFFs.
+- The BFFs call the four domain HTTP services over `service_net` using internal HTTP/JSON.
   - `auth-admin-service` (`:4001`, `auth_db`)
   - `fleet-service` (`:4002`, `fleet_db`)
   - `booking-parcel-service` (`:4003`, `booking_db`)
   - `tracking-eta-service` (`:4004`, `tracking_db`)
-  - `notification-service` (Background Worker with no HTTP port, `notif_db`)
+- `notification-service` (Background Worker with no HTTP port, `notif_db`)
 - **Data Infrastructure (`data_net`):**
   - `pg-core` (`postgres:18-alpine`): `auth_db`, `fleet_db`, `booking_db`, `notif_db` (logical isolation + dedicated DB users)
   - `pg-geo` (`postgis/postgis:18-3.7-alpine`): `tracking_db` (dedicated server for GPS and PostGIS spatial queries)
