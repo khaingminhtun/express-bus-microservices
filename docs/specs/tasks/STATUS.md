@@ -21,12 +21,14 @@ Task 0.5 verification passed. `make tidy-pkg && make vet-pkg && make test-pkg` s
 ## Phase 1 status
 
 - [x] Task 1.1 — Auth module, sqlc configuration, and Goose migrations
-- [ ] Task 1.2 — Pure Go domain, ports, and services
+- [x] Task 1.2 — Pure Go domain, ports, and services
 - [ ] Task 1.3 — Outbound adapters and generated SQL queries
 - [ ] Task 1.4 — Internal HTTP handlers and API startup
 - [ ] Task 1.5 — Integration tests and direct HTTP verification
 
-Task 1.1 verification passed. Go lists the auth service and all four shared workspace modules. Goose applied versions 1 and 2 to `auth_db` as `auth_user`. PostgreSQL confirmed the five application tables (`users`, `gates`, `refresh_tokens`, `auth_audit_logs`, and `outbox_events`) and the valid ascending `outbox_events` index on `created_at` where `published_at IS NULL`. In a rolled-back transaction, `auth_user` inserted an audit row and PostgreSQL denied both an update and a delete on that row. The role also lacks `TRUNCATE` permission. The service module contains no Go packages yet, so vet and race testing have no packages to check.
+Task 1.1 verification passed. Go lists the auth service and all four shared workspace modules. Goose applied versions 1 and 2 to `auth_db` as `auth_user`. PostgreSQL confirmed the five application tables (`users`, `gates`, `refresh_tokens`, `auth_audit_logs`, and `outbox_events`) and the valid ascending `outbox_events` index on `created_at` where `published_at IS NULL`. In a rolled-back transaction, `auth_user` inserted an audit row and PostgreSQL denied both an update and a delete on that row. The role also lacks `TRUNCATE` permission. At Task 1.1 the module contained no Go packages to vet or test.
+
+Task 1.2 verification passed. From `services/auth-admin-service`, `go vet ./internal/core/...`, `go test -race ./internal/core/...`, and `golangci-lint run ./internal/core/...` passed with zero lint issues. In-memory tests exercised OTP expiry and consumption, Google login, access claims, concurrent refresh rotation and replay revocation, logout, KYC review decisions, cross-gate authorization, transaction rollback, and retrying staff token-version synchronization.
 
 ## Roadmap
 
