@@ -7,7 +7,7 @@ Set up the foundational Go 1.26+ (`go.work`) monorepo, local Docker Compose infr
 
 ## 2. Out of Scope / Non-Goals
 - Do NOT implement any microservice business logic, HTTP endpoints, `go.mod` modules inside `services/`, or service-specific database migrations in this phase (handled in Phases 1–4).
-- Do NOT create any BFF services.
+- Do NOT implement BFF Go modules or handlers in Phase 0 (stateless directory skeletons only; implemented in Phase 5).
 - Do NOT add OpenTelemetry, Prometheus, or Kubernetes manifests yet (deferred until the first vertical slice is running).
 
 ---
@@ -40,7 +40,7 @@ express-bus-microservices/
 │   ├── outbox/                      # Transactional Outbox relay worker (pgx/v5 -> nats.go JetStream)
 │   ├── jwtauth/                     # chi/v5 middleware: jwt/v5 (EdDSA/RS256) + go-redis/v9 tv:<user_id>
 │   └── storage/                     # aws-sdk-go-v2 S3 Presigned URL generator (RustFS dev / Cloudflare R2 prod)
-└── services/                        # Hexagonal service skeletons (populated in Phases 1–4)
+└── services/                        # Domain services (Phases 1–4) and stateless BFFs (Phase 5)
     ├── auth-admin-service/          # Phase 1 (:4001, auth_db)
     │   ├── cmd/api/
     │   ├── migrations/
@@ -69,6 +69,14 @@ express-bus-microservices/
     │   └── internal/
     │       ├── core/{domain,ports,service}/
     │       └── adapters/{inbound/nats,outbound/postgres}/
+    ├── mobile-bff/                  # Phase 5 (:4010)
+    │   ├── cmd/api/
+    │   ├── internal/handlers/
+    │   └── internal/clients/
+    ├── web-bff/                     # Phase 5 (:4011)
+    │   ├── cmd/api/
+    │   ├── internal/handlers/
+    │   └── internal/clients/
     └── tracking-eta-service/        # Phase 4 (:4004, tracking_db)
         ├── cmd/api/
         ├── migrations/
@@ -111,11 +119,11 @@ express-bus-microservices/
   - Enable `jetstream { store_dir: "/data/jetstream" }` and HTTP monitoring on port `8222`.
 
 ### Task 0.4 — Kong API Gateway Config (`gateway/kong.yml`)
-- Use DB-less `_format_version: "3.0"` with direct routing (no BFF, `strip_path: false`) to the 4 HTTP services:
-  - `/api/v1/auth`, `/api/v1/admin`, `/api/v1/gates` -> `http://auth-admin-service:4001`
-  - `/api/v1/fleet`, `/api/v1/workshops` -> `http://fleet-service:4002`
-  - `/api/v1/bookings`, `/api/v1/parcels`, `/api/v1/cash-closings` -> `http://booking-parcel-service:4003`
-  - `/api/v1/tracking`, `/ws/tracking` -> `http://tracking-eta-service:4004`
+- Use DB-less `_format_version: "3.0"` and set `strip_path: false` on all three routes.
+  - `/api/v1/mobile` -> `http://mobile-bff:4010`
+  - `/api/v1/web` -> `http://web-bff:4011`
+  - `/ws/tracking` -> `http://tracking-eta-service:4004` (direct WebSocket route)
+- In Phase 5, the BFFs call the four domain HTTP services over `service_net` using internal HTTP/JSON.
 - Configure global `rate-limiting` (`120` req/min) and `cors` plugins.
 
 ### Task 0.5 — Shared `pkg/` Modules + Unit Tests
@@ -142,7 +150,7 @@ express-bus-microservices/
 ## 5. Definition of Done
 Phase 0 is complete only when all checks below pass without errors:
 
-1. All 5 `services/` hexagonal directory skeletons exist under `services/`.
+1. All 5 hexagonal domain skeletons and both stateless BFF skeletons (`mobile-bff` and `web-bff`) exist under `services/` as shown in Section 3.
 2. `cp .env.example .env && make infra-up` -> all infrastructure containers report `healthy` and `rustfs-init` exits `0`.
 3. `pg-core` contains `auth_db`, `fleet_db`, `booking_db`, and `notif_db`, and `auth_user` is denied access to `booking_db`.
 4. `pg-geo` executes `SELECT PostGIS_Version(), uuidv7();` successfully as `tracking_user`.
