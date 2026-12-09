@@ -10,6 +10,7 @@ require (
 	github.com/khaingminhtun/express-bus-microservices/pkg/events v0.0.0
 	github.com/khaingminhtun/express-bus-microservices/pkg/jwtauth v0.0.0
 	github.com/redis/go-redis/v9 v9.24.1
+	github.com/stretchr/testify v1.12.1
 	google.golang.org/api v0.317.0
 )
 
@@ -27,6 +28,7 @@ require (
 	github.com/klauspost/compress v1.20.0 // indirect
 	github.com/nats-io/nkeys v0.4.16 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
+	go.yaml.in/yaml/v3 v3.0.5 // indirect
 )
 
 require (
