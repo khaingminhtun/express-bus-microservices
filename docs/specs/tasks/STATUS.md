@@ -23,7 +23,7 @@ Task 0.5 verification passed. `make tidy-pkg && make vet-pkg && make test-pkg` s
 - [x] Task 1.1 — Auth module, sqlc configuration, and Goose migrations
 - [x] Task 1.2 — Pure Go domain, ports, and services
 - [x] Task 1.3 — Outbound adapters and generated SQL queries
-- [ ] Task 1.4 — Internal HTTP handlers and API startup
+- [x] Task 1.4 — Internal HTTP handlers and API startup
 - [ ] Task 1.5 — Integration tests and direct HTTP verification
 
 Task 1.1 verification passed. Go lists the auth service and all four shared workspace modules. Goose applied versions 1 and 2 to `auth_db` as `auth_user`. PostgreSQL confirmed the five application tables (`users`, `gates`, `refresh_tokens`, `auth_audit_logs`, and `outbox_events`) and the valid ascending `outbox_events` index on `created_at` where `published_at IS NULL`. In a rolled-back transaction, `auth_user` inserted an audit row and PostgreSQL denied both an update and a delete on that row. The role also lacks `TRUNCATE` permission. At Task 1.1 the module contained no Go packages to vet or test.
@@ -31,6 +31,8 @@ Task 1.1 verification passed. Go lists the auth service and all four shared work
 Task 1.2 verification passed. From `services/auth-admin-service`, `go vet ./internal/core/...`, `go test -race ./internal/core/...`, and `golangci-lint run ./internal/core/...` passed with zero lint issues. In-memory tests exercised OTP expiry and consumption, Google login, access claims, concurrent refresh rotation and replay revocation, logout, KYC review decisions, cross-gate authorization, transaction rollback, and retrying staff token-version synchronization.
 
 Task 1.3 verification passed. From `services/auth-admin-service`, `sqlc generate`, `sqlc vet`, `go mod tidy`, `go vet ./...`, `go test -race ./...`, and `golangci-lint run ./...` succeeded with zero lint issues. The race run exercised the existing core tests. Live PostgreSQL and Redis integration tests are scheduled for Task 1.5.
+
+Task 1.4 verification passed. From `services/auth-admin-service`, `go mod tidy`, `go build ./cmd/api`, `go vet ./...`, `go test -race ./...`, and `golangci-lint run ./...` succeeded. Lint reported zero issues. An in-memory router check exercised all 13 routes, including health, invalid public request bodies, unauthenticated access to protected routes, and generated or forwarded request IDs.
 
 ## Roadmap
 
