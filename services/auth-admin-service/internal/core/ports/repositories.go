@@ -15,7 +15,7 @@ type Store interface {
 }
 
 // Tx is bound to the callback context and lifetime. Missing rows return
-// domain.ErrNotFound. Duplicate emails and Google subjects return ErrConflict.
+// domain.ErrNotFound. Duplicate emails, phones, and Google subjects return a public conflict code.
 type Tx interface {
 	User(id string) (domain.User, error)
 	UserByGoogleSubject(subject string) (domain.User, error)
@@ -26,6 +26,7 @@ type Tx interface {
 	CreateRefresh(domain.RefreshToken) error
 	RevokeRefresh(hash string, at time.Time) error
 	RevokeAllRefresh(userID string, at time.Time) error
+	DeleteActiveRefresh(userID string) error
 	CreateGate(domain.Gate) (domain.Gate, error)
 	Gate(id string) (domain.Gate, error)
 	ListGates() ([]domain.Gate, error)
@@ -34,4 +35,5 @@ type Tx interface {
 	// These methods enqueue outbox events within this transaction.
 	GateApproved(gateID, ownerID string) error
 	StaffRevoked(gateID, userID string, version int64) error
+	HasStaffRevocation(gateID, userID string, version int64) (bool, error)
 }

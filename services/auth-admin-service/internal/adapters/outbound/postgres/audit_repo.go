@@ -14,5 +14,5 @@ func (t *transaction) Audit(a domain.AuditEntry) error {
 	if err != nil {
 		return err
 	}
-	return t.q.Audit(t.ctx, sqlc.AuditParams{ActorID: actor, TargetID: target, Action: a.Action, TargetType: a.TargetType})
+	return dbError("insert auth audit log", t.q.Audit(t.ctx, sqlc.AuditParams{ActorID: actor, TargetID: target, Action: a.Action, TargetType: a.TargetType}))
 }

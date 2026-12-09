@@ -40,6 +40,7 @@ type config struct {
 	DBPassword      string `env:"AUTH_DB_PASSWORD,notEmpty"`
 	RedisURL        string `env:"REDIS_URL" envDefault:"redis://127.0.0.1:6379/0"`
 	NATSURL         string `env:"NATS_URL" envDefault:"nats://127.0.0.1:4222"`
+	AvatarBucket    string `env:"AVATAR_BUCKET,notEmpty" envDefault:"user-avatars"`
 	StorageProvider string `env:"STORAGE_PROVIDER" envDefault:"rustfs"`
 	RustEndpoint    string `env:"RUSTFS_ENDPOINT"`
 	RustAccess      string `env:"RUSTFS_ACCESS_KEY"`
@@ -95,7 +96,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	sender, err := email.NewBrevoSender(cfg.BrevoKey, cfg.BrevoFrom, log)
+	sender, err := email.NewBrevoSender(cfg.BrevoKey, cfg.BrevoFrom)
 	if err != nil {
 		return err
 	}
@@ -154,6 +155,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	store := postgres.NewStore(pool)
 	router := httpapi.NewRouter(
 		service.NewAuthService(store, authStore, sender, google, signer, authStore),
+		service.NewProfileService(store, objects, cfg.AvatarBucket),
 		service.NewGateService(store, objects), service.NewStaffService(store, authStore), verifier, log,
 	)
 	server := &http.Server{Addr: ":4001", Handler: router, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelError)}

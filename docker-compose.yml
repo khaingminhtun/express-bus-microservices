@@ -89,6 +89,7 @@ services:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfs_dev_access}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfs_dev_secret}
       RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CORS_ALLOWED_ORIGINS: ${RUSTFS_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       RUSTFS_CONSOLE_ADDRESS: ":9001"
       RUSTFS_CONSOLE_ENABLE: "true"
     networks:
@@ -108,6 +109,7 @@ services:
       AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:-rustfs_dev_access}
       AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:-rustfs_dev_secret}
       AWS_DEFAULT_REGION: us-east-1
+      AVATAR_BUCKET: ${AVATAR_BUCKET:-user-avatars}
     networks:
       - data_net
     depends_on:
@@ -116,7 +118,7 @@ services:
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
-        for bucket in kyc-docs bus-defects payment-slips road-alerts; do
+        for bucket in kyc-docs bus-defects payment-slips road-alerts "$$AVATAR_BUCKET"; do
           aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket "$$bucket" ||
             aws --endpoint-url http://rustfs:9000 s3 mb "s3://$$bucket"
         done
@@ -159,7 +161,7 @@ services:
       PG_CORE_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
       NATS_URL: nats://nats:4222
-      RUSTFS_ENDPOINT: http://rustfs:9000
+      AVATAR_BUCKET: ${AVATAR_BUCKET:-user-avatars}
       JWT_PRIVATE_KEY_PATH: /run/secrets/jwt-private.pem
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
     volumes:

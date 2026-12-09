@@ -39,7 +39,7 @@ func (h *handlers) createStaff(r *http.Request) (any, error) {
 	if err := h.decode(r, &req); err != nil {
 		return nil, err
 	}
-	return userDTO(h.staff.Create(r.Context(), actor(r), gate, req.Email, req.FullName, req.Role))
+	return userDTO(h.staff.Create(r.Context(), actor(r), gate, req.Email, req.FullName, req.Phone, req.Role))
 }
 
 func (h *handlers) revokeStaff(r *http.Request) (any, error) {

@@ -9,6 +9,7 @@ This file defines the mandatory rules for all AI Coding Agents working on `expre
 - **Architecture:** Hexagonal Architecture (Ports & Adapters) + Event-Driven (Transactional Outbox + NATS JetStream)
 - Kong routes `/api/v1/mobile` to `mobile-bff:4010` for the Passenger/Driver Flutter App and `/api/v1/web` to `web-bff:4011` for the Gate & Super Admin Web.
 - Both BFFs are stateless and have no PostgreSQL database. They use `github.com/go-chi/chi/v5` for routing, `golang.org/x/sync/errgroup` for concurrent calls, `github.com/sony/gobreaker/v2` for circuit breakers, and `pkg/jwtauth` for authentication.
+- The Mobile App serves `PASSENGER` and `DRIVER` only. Show the Passenger Mode / Driver Mode switcher only when `roles` contains `DRIVER`. Mobile sign-in grants users with `GATE_OFFICER`, `GATE_OWNER`, or `SUPER_ADMIN` strictly passenger behavior. The Web Dashboard serves `GATE_OFFICER`, `GATE_OWNER`, and `SUPER_ADMIN` only.
 - Kong routes `/ws/tracking` directly to `tracking-eta-service:4004`, bypassing both BFFs.
 - The BFFs call the four domain HTTP services over `service_net` using internal HTTP/JSON.
   - `auth-admin-service` (`:4001`, `auth_db`)
@@ -46,6 +47,7 @@ Do not introduce alternative frameworks. Use only the following packages consist
 - NEVER import `pgx`, `sqlc`, `pgtype`, `nats`, `redis`, `chi`, `aws-sdk`, or `orb` inside `internal/core/`.
 - Map all `sqlc` generated models and `pgtype.*` types to pure Go domain structs strictly inside `internal/adapters/outbound/postgres/`.
 - Never place business logic inside HTTP handlers (`internal/adapters/inbound/http/`). Handlers must only validate DTOs and delegate to `internal/core/service`.
+- All HTTP endpoints in `auth-admin-service`, `fleet-service`, `booking-parcel-service`, `tracking-eta-service`, `notification-service`, and both BFFs must use the `pkg/httpx` JSON envelopes and install `RequestID` followed by `Recoverer`. Use `*httpx.AppError` for expected domain failures, with application-authored public codes, messages, and field details. Wrap operational causes and respond through `httpx.WriteJSON` or `httpx.WriteError`. Never include `err.Error()`, submitted values, driver details, or credentials in HTTP errors. Keep request bodies, tokens, OTPs, passwords, and presigned URL query strings out of logs.
 
 ---
 

@@ -13,14 +13,24 @@ import (
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/khaingminhtun/express-bus-microservices/pkg/httpx"
 	"github.com/redis/go-redis/v9"
 )
 
-// Claims uses sub for the user ID, role for authorization, and tv for revocation.
+// Claims uses sub for the user ID, roles for authorization, and tv for revocation.
 type Claims struct {
 	jwt.RegisteredClaims
-	Role         string `json:"role"`
-	TokenVersion *int64 `json:"tv"`
+	Roles        []string `json:"roles"`
+	GateID       string   `json:"gate_id"`
+	TokenVersion *int64   `json:"tv"`
+}
+
+func (c Claims) HasRole(role string) bool {
+	return role != "" && slices.Contains(c.Roles, role)
+}
+
+func (c Claims) HasAnyRole(roles ...string) bool {
+	return slices.ContainsFunc(roles, c.HasRole)
 }
 
 type claimsKey struct{}
@@ -90,13 +100,17 @@ func (v *Verifier) Middleware(next http.Handler) http.Handler {
 			_, err := jwt.ParseWithClaims(raw, &claims, func(*jwt.Token) (any, error) { return v.key, nil }, jwt.WithValidMethods([]string{v.algorithm}), jwt.WithExpirationRequired())
 			if err == nil && claims.Subject != "" && claims.TokenVersion != nil {
 				version, err := v.version(r.Context(), claims.Subject)
+				if err != nil && !errors.Is(err, redis.Nil) {
+					httpx.WriteError(w, r, httpx.Wrap("read JWT token version", err))
+					return
+				}
 				if err == nil && version == *claims.TokenVersion {
 					next.ServeHTTP(w, r.WithContext(WithClaims(r.Context(), &claims)))
 					return
 				}
 			}
 		}
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		httpx.WriteError(w, r, httpx.Unauthorized())
 	})
 }
 
@@ -105,11 +119,11 @@ func RequireRoles(roles ...string) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			claims, ok := FromContext(r.Context())
 			if !ok {
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				httpx.WriteError(w, r, httpx.Unauthorized())
 				return
 			}
-			if claims.Role == "" || !slices.Contains(roles, claims.Role) {
-				http.Error(w, "Forbidden", http.StatusForbidden)
+			if !claims.HasAnyRole(roles...) {
+				httpx.WriteError(w, r, httpx.Forbidden())
 				return
 			}
 			next.ServeHTTP(w, r)

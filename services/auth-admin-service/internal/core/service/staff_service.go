@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
-	"time"
 
+	"github.com/khaingminhtun/express-bus-microservices/pkg/httpx"
 	"github.com/khaingminhtun/express-bus-microservices/services/auth-admin-service/internal/core/domain"
 	"github.com/khaingminhtun/express-bus-microservices/services/auth-admin-service/internal/core/ports"
 )
@@ -20,17 +22,31 @@ func NewStaffService(store ports.Store, versions ports.Versions) *StaffService {
 
 func staffRole(role domain.Role) bool { return role == domain.GateOfficer || role == domain.Driver }
 func ownsGate(user domain.User, gateID string) bool {
-	return user.Role == domain.GateOwner && gateID != "" && gateID == user.GateID
+	return user.HasRole(domain.GateOwner) && gateID != "" && gateID == user.GateID
 }
 
-func (s *StaffService) Create(ctx context.Context, actorID, gateID, rawEmail, name string, role domain.Role) (domain.User, error) {
+func (s *StaffService) Create(ctx context.Context, actorID, gateID, rawEmail, name, rawPhone string, role domain.Role) (domain.User, error) {
 	email, err := canonicalEmail(rawEmail)
 	if err != nil {
 		return domain.User{}, err
 	}
 	name = strings.TrimSpace(name)
-	if !staffRole(role) || name == "" {
-		return domain.User{}, domain.ErrInvalid
+	phone, err := normalizePhone(rawPhone)
+	if err != nil {
+		return domain.User{}, err
+	}
+	fields := make(map[string]string)
+	if phone == "" {
+		fields["phone"] = "This field is required."
+	}
+	if name == "" {
+		fields["full_name"] = "This field is required."
+	}
+	if !staffRole(role) {
+		fields["role"] = "Choose DRIVER or GATE_OFFICER."
+	}
+	if len(fields) > 0 {
+		return domain.User{}, domain.Validation(fields)
 	}
 	var staff domain.User
 	err = s.store.WithinTx(ctx, func(tx ports.Tx) error {
@@ -41,11 +57,39 @@ func (s *StaffService) Create(ctx context.Context, actorID, gateID, rawEmail, na
 		if !ownsGate(actor, gateID) {
 			return domain.ErrForbidden
 		}
-		staff, err = tx.CreateUser(domain.User{Email: email, FullName: name, Role: role, GateID: gateID, TokenVersion: 1, Active: true})
-		return err
+		staff, err = tx.UserByEmail(email)
+		if errors.Is(err, domain.ErrNotFound) {
+			staff, err = tx.CreateUser(domain.User{
+				Email: email, FullName: name, Phone: phone, Roles: []domain.Role{domain.Passenger, role},
+				GateID: gateID, TokenVersion: 1, Active: true,
+			})
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		if staff.GateID != "" && staff.GateID != gateID {
+			return domain.ErrStaffGateConflict
+		}
+		if !staff.Active || staff.HasRole(domain.GateOwner) {
+			return domain.ErrConflict
+		}
+		nameBefore, phoneBefore := staff.FullName, staff.Phone
+		fillProfile(&staff, name, phone)
+		if staff.GateID == gateID && staff.HasRole(role) && staff.FullName == nameBefore && staff.Phone == phoneBefore {
+			// A repeated assignment can repair a failed Redis sync.
+			return nil
+		}
+		staff.GateID = gateID
+		staff.AddRole(role)
+		staff.TokenVersion++
+		return tx.SaveUser(staff)
 	})
 	if err != nil {
-		return domain.User{}, err
+		return domain.User{}, httpx.Wrap("assign gate staff", err)
+	}
+	if err := s.versions.SyncVersion(ctx, staff.ID, staff.TokenVersion); err != nil {
+		return domain.User{}, httpx.Wrap("synchronize staff token version", err)
 	}
 	return staff, nil
 }
@@ -57,28 +101,32 @@ func (s *StaffService) Revoke(ctx context.Context, actorID, gateID, userID strin
 		if err != nil {
 			return err
 		}
-		if !ownsGate(actor, gateID) && actor.Role != domain.SuperAdmin {
+		if !ownsGate(actor, gateID) && !actor.HasRole(domain.SuperAdmin) {
 			return domain.ErrForbidden
 		}
 		staff, err := tx.User(userID)
 		if err != nil {
 			return err
 		}
-		if gateID == "" || staff.GateID != gateID || !staffRole(staff.Role) {
+		version = staff.TokenVersion
+		if gateID == "" || staff.GateID != gateID || (!staff.HasRole(domain.Driver) && !staff.HasRole(domain.GateOfficer)) {
+			if gateID != "" && staff.GateID == "" {
+				// The same gate can retry Redis synchronization after a committed revocation.
+				revoked, err := tx.HasStaffRevocation(gateID, staff.ID, version)
+				if err != nil || revoked {
+					return err
+				}
+			}
 			return domain.ErrForbidden
 		}
-		version = staff.TokenVersion
-		// A retry after a version-store failure only needs to synchronize again.
-		if !staff.Active {
-			return nil
-		}
-		staff.Active = false
+		staff.Roles = slices.DeleteFunc(slices.Clone(staff.Roles), staffRole)
+		staff.GateID = ""
 		staff.TokenVersion++
 		version = staff.TokenVersion
 		if err := tx.SaveUser(staff); err != nil {
 			return err
 		}
-		if err := tx.RevokeAllRefresh(userID, time.Now().UTC()); err != nil {
+		if err := tx.DeleteActiveRefresh(userID); err != nil {
 			return err
 		}
 		if err := tx.Audit(domain.AuditEntry{ActorID: actorID, Action: "STAFF_REVOKED", TargetType: "user", TargetID: userID}); err != nil {
@@ -87,7 +135,7 @@ func (s *StaffService) Revoke(ctx context.Context, actorID, gateID, userID strin
 		return tx.StaffRevoked(gateID, userID, version)
 	})
 	if err != nil {
-		return err
+		return httpx.Wrap("revoke gate staff", err)
 	}
-	return s.versions.SyncVersion(ctx, userID, version)
+	return httpx.Wrap("synchronize staff token version", s.versions.SyncVersion(ctx, userID, version))
 }

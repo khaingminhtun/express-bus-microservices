@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/khaingminhtun/express-bus-microservices/pkg/httpx"
 	"github.com/khaingminhtun/express-bus-microservices/services/auth-admin-service/internal/core/domain"
 	"github.com/khaingminhtun/express-bus-microservices/services/auth-admin-service/internal/core/ports"
 )
@@ -23,29 +24,40 @@ func NewGateService(store ports.Store, storage ports.Storage) *GateService {
 }
 
 func (s *GateService) UploadURL(ctx context.Context, actorID, contentType string, size int64) (domain.Upload, error) {
-	if contentType == "" || size <= 0 {
-		return domain.Upload{}, domain.ErrInvalid
+	if contentType == "" {
+		return domain.Upload{}, domain.ValidationField("content_type", "Specify the upload content type.")
+	}
+	if size <= 0 {
+		return domain.Upload{}, domain.ValidationField("content_length", "Enter a number greater than zero.")
 	}
 	err := s.store.WithinTx(ctx, func(tx ports.Tx) error {
 		_, err := activeUser(tx, actorID)
 		return err
 	})
 	if err != nil {
-		return domain.Upload{}, err
+		return domain.Upload{}, httpx.Wrap("check KYC upload access", err)
 	}
 	key := actorID + "/" + rand.Text()
 	url, err := s.storage.PresignPutURL(ctx, kycBucket, key, contentType, size, presignTTL)
 	if err != nil {
-		return domain.Upload{}, err
+		return domain.Upload{}, httpx.Wrap("presign KYC upload", err)
 	}
 	return domain.Upload{ObjectKey: key, URL: url}, nil
 }
 
 func (s *GateService) Register(ctx context.Context, actorID string, app domain.Application) (domain.Gate, error) {
 	owner, object, ok := strings.Cut(app.KYCObjectKey, "/")
-	if !ok || owner != actorID || object == "" || strings.ContainsAny(object, "/\\") || object == "." || object == ".." ||
-		strings.TrimSpace(app.Name) == "" || strings.TrimSpace(app.Township) == "" || strings.TrimSpace(app.Phone) == "" {
-		return domain.Gate{}, domain.ErrInvalid
+	if !ok || owner != actorID || object == "" || strings.ContainsAny(object, "/\\\x00") || object == "." || object == ".." {
+		return domain.Gate{}, domain.ErrInvalidKYCKey
+	}
+	fields := make(map[string]string)
+	for field, value := range map[string]string{"name": app.Name, "township": app.Township, "phone": app.Phone} {
+		if strings.TrimSpace(value) == "" {
+			fields[field] = "This field is required."
+		}
+	}
+	if len(fields) > 0 {
+		return domain.Gate{}, domain.Validation(fields)
 	}
 	var gate domain.Gate
 	err := s.store.WithinTx(ctx, func(tx ports.Tx) error {
@@ -53,14 +65,14 @@ func (s *GateService) Register(ctx context.Context, actorID string, app domain.A
 		if err != nil {
 			return err
 		}
-		if user.Role != domain.Passenger {
+		if !user.HasRole(domain.Passenger) || user.GateID != "" {
 			return domain.ErrForbidden
 		}
 		gate, err = tx.CreateGate(domain.Gate{Application: app, OwnerID: user.ID, Status: domain.Pending})
 		return err
 	})
 	if err != nil {
-		return domain.Gate{}, err
+		return domain.Gate{}, httpx.Wrap("register gate application", err)
 	}
 	return gate, nil
 }
@@ -70,7 +82,7 @@ func requireAdmin(tx ports.Tx, id string) error {
 	if err != nil {
 		return err
 	}
-	if user.Role != domain.SuperAdmin {
+	if !user.HasRole(domain.SuperAdmin) {
 		return domain.ErrForbidden
 	}
 	return nil
@@ -87,13 +99,13 @@ func (s *GateService) List(ctx context.Context, actorID string) ([]domain.GateRe
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, httpx.Wrap("list gate applications", err)
 	}
 	reviews := make([]domain.GateReview, 0, len(gates))
 	for _, gate := range gates {
 		url, err := s.storage.PresignGetURL(ctx, kycBucket, gate.KYCObjectKey, presignTTL)
 		if err != nil {
-			return nil, err
+			return nil, httpx.Wrap("presign KYC download", err)
 		}
 		reviews = append(reviews, domain.GateReview{Gate: gate, ReadURL: url})
 	}
@@ -102,9 +114,9 @@ func (s *GateService) List(ctx context.Context, actorID string) ([]domain.GateRe
 
 func (s *GateService) Review(ctx context.Context, actorID, gateID string, decision domain.Decision) error {
 	if decision != domain.Approve && decision != domain.Reject {
-		return domain.ErrInvalid
+		return domain.ValidationField("decision", "Choose APPROVE or REJECT.")
 	}
-	return s.store.WithinTx(ctx, func(tx ports.Tx) error {
+	err := s.store.WithinTx(ctx, func(tx ports.Tx) error {
 		if err := requireAdmin(tx, actorID); err != nil {
 			return err
 		}
@@ -123,10 +135,10 @@ func (s *GateService) Review(ctx context.Context, actorID, gateID string, decisi
 			if err != nil {
 				return err
 			}
-			if !owner.Active || owner.Role != domain.Passenger || owner.GateID != "" {
+			if !owner.Active || !owner.HasRole(domain.Passenger) || owner.GateID != "" {
 				return domain.ErrConflict
 			}
-			owner.Role = domain.GateOwner
+			owner.AddRole(domain.GateOwner)
 			owner.GateID = gate.ID
 			if err := tx.SaveUser(owner); err != nil {
 				return err
@@ -141,4 +153,5 @@ func (s *GateService) Review(ctx context.Context, actorID, gateID string, decisi
 		}
 		return tx.Audit(domain.AuditEntry{ActorID: actorID, Action: "GATE_" + string(gate.Status), TargetType: "gate", TargetID: gate.ID})
 	})
+	return httpx.Wrap("review gate application", err)
 }

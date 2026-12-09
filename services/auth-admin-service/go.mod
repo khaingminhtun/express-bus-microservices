@@ -8,6 +8,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/khaingminhtun/express-bus-microservices/pkg/events v0.0.0
+	github.com/khaingminhtun/express-bus-microservices/pkg/httpx v0.0.0
 	github.com/khaingminhtun/express-bus-microservices/pkg/jwtauth v0.0.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/stretchr/testify v1.12.1
@@ -74,6 +75,7 @@ require (
 )
 
 replace (
+	github.com/khaingminhtun/express-bus-microservices/pkg/httpx => ../../pkg/httpx
 	github.com/khaingminhtun/express-bus-microservices/pkg/events => ../../pkg/events
 	github.com/khaingminhtun/express-bus-microservices/pkg/jwtauth => ../../pkg/jwtauth
 	github.com/khaingminhtun/express-bus-microservices/pkg/outbox => ../../pkg/outbox

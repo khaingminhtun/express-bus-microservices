@@ -15,13 +15,13 @@ func TestStaffScopeAndRevocation(t *testing.T) {
 			s := NewStaffService(store, versions)
 			owner := seedUser(t, store, "owner@b.org", domain.GateOwner, "gate")
 			admin := seedUser(t, store, "admin@b.org", domain.SuperAdmin, "")
-			_, err := s.Create(ctx, owner.ID, "other", "staff@b.org", "Staff", role)
+			_, err := s.Create(ctx, owner.ID, "other", "staff@b.org", "Staff", "09123456789", role)
 			wantError(t, err, domain.ErrForbidden)
-			_, err = s.Create(ctx, owner.ID, "gate", "staff@b.org", "Staff", domain.SuperAdmin)
-			wantError(t, err, domain.ErrInvalid)
-			staff, err := s.Create(ctx, owner.ID, "gate", "staff@b.org", "Staff", role)
+			_, err = s.Create(ctx, owner.ID, "gate", "staff@b.org", "Staff", "09123456789", domain.SuperAdmin)
+			wantError(t, err, domain.Validation(nil))
+			staff, err := s.Create(ctx, owner.ID, "gate", "staff@b.org", "Staff", "09123456789", role)
 			mustOK(t, err)
-			if staff.Role != role || !staff.Active || staff.GateID != "gate" {
+			if !staff.HasRole(role) || !staff.HasRole(domain.Passenger) || !staff.Active || staff.GateID != "gate" {
 				t.Fatal("incorrect staff membership")
 			}
 			mustOK(t, store.CreateRefresh(domain.RefreshToken{Hash: "staff-token", UserID: staff.ID}))
@@ -34,13 +34,15 @@ func TestStaffScopeAndRevocation(t *testing.T) {
 			}
 			store.failAudit = true
 			wantError(t, s.Revoke(ctx, actor, "gate", staff.ID), errInjected)
-			if !store.users[staff.ID].Active || !store.tokens["staff-token"].RevokedAt.IsZero() || len(versions.values) != 0 {
+			if !store.users[staff.ID].Active || !store.tokens["staff-token"].RevokedAt.IsZero() || versions.values[staff.ID] != 1 {
 				t.Fatal("partial revocation")
 			}
 			store.failAudit = false
 			versions.fail = true
 			wantError(t, s.Revoke(ctx, actor, "gate", staff.ID), errInjected)
-			if store.users[staff.ID].Active || store.tokens["staff-token"].RevokedAt.IsZero() {
+			revoked := store.users[staff.ID]
+			_, tokenExists := store.tokens["staff-token"]
+			if !revoked.Active || revoked.GateID != "" || revoked.HasRole(role) || !revoked.HasRole(domain.Passenger) || tokenExists {
 				t.Fatal("revocation did not commit")
 			}
 			versions.fail = false

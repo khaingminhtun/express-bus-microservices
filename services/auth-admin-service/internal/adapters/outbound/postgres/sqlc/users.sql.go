@@ -12,42 +12,48 @@ import (
 )
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (email, full_name, role, gate_id, token_version, is_active, google_sub)
-VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, email, full_name, role, gate_id, token_version, is_active, google_sub, created_at, updated_at
+INSERT INTO users (email, full_name, roles, gate_id, token_version, is_active, google_sub, phone, avatar_object_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, email, full_name, gate_id, token_version, is_active, google_sub, created_at, updated_at, phone, avatar_object_key, roles
 `
 
 type CreateUserParams struct {
-	Email        string
-	FullName     string
-	Role         string
-	GateID       pgtype.UUID
-	TokenVersion int32
-	IsActive     bool
-	GoogleSub    pgtype.Text
+	Email           string
+	FullName        string
+	Roles           []string
+	GateID          pgtype.UUID
+	TokenVersion    int32
+	IsActive        bool
+	GoogleSub       pgtype.Text
+	Phone           pgtype.Text
+	AvatarObjectKey pgtype.Text
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
 	row := q.db.QueryRow(ctx, createUser,
 		arg.Email,
 		arg.FullName,
-		arg.Role,
+		arg.Roles,
 		arg.GateID,
 		arg.TokenVersion,
 		arg.IsActive,
 		arg.GoogleSub,
+		arg.Phone,
+		arg.AvatarObjectKey,
 	)
 	var i User
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
 		&i.FullName,
-		&i.Role,
 		&i.GateID,
 		&i.TokenVersion,
 		&i.IsActive,
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Phone,
+		&i.AvatarObjectKey,
+		&i.Roles,
 	)
 	return i, err
 }
@@ -62,29 +68,33 @@ func (q *Queries) LockIdentity(ctx context.Context, identity string) error {
 }
 
 const saveUser = `-- name: SaveUser :execrows
-UPDATE users SET full_name = $2, role = $3, gate_id = $4, token_version = $5,
-    is_active = $6, google_sub = $7, updated_at = now() WHERE id = $1
+UPDATE users SET full_name = $2, roles = $3, gate_id = $4, token_version = $5,
+    is_active = $6, google_sub = $7, phone = $8, avatar_object_key = $9, updated_at = now() WHERE id = $1
 `
 
 type SaveUserParams struct {
-	ID           pgtype.UUID
-	FullName     string
-	Role         string
-	GateID       pgtype.UUID
-	TokenVersion int32
-	IsActive     bool
-	GoogleSub    pgtype.Text
+	ID              pgtype.UUID
+	FullName        string
+	Roles           []string
+	GateID          pgtype.UUID
+	TokenVersion    int32
+	IsActive        bool
+	GoogleSub       pgtype.Text
+	Phone           pgtype.Text
+	AvatarObjectKey pgtype.Text
 }
 
 func (q *Queries) SaveUser(ctx context.Context, arg SaveUserParams) (int64, error) {
 	result, err := q.db.Exec(ctx, saveUser,
 		arg.ID,
 		arg.FullName,
-		arg.Role,
+		arg.Roles,
 		arg.GateID,
 		arg.TokenVersion,
 		arg.IsActive,
 		arg.GoogleSub,
+		arg.Phone,
+		arg.AvatarObjectKey,
 	)
 	if err != nil {
 		return 0, err
@@ -93,7 +103,7 @@ func (q *Queries) SaveUser(ctx context.Context, arg SaveUserParams) (int64, erro
 }
 
 const userByEmail = `-- name: UserByEmail :one
-SELECT id, email, full_name, role, gate_id, token_version, is_active, google_sub, created_at, updated_at FROM users WHERE email = $1 FOR UPDATE
+SELECT id, email, full_name, gate_id, token_version, is_active, google_sub, created_at, updated_at, phone, avatar_object_key, roles FROM users WHERE email = $1 FOR UPDATE
 `
 
 func (q *Queries) UserByEmail(ctx context.Context, email string) (User, error) {
@@ -103,19 +113,21 @@ func (q *Queries) UserByEmail(ctx context.Context, email string) (User, error) {
 		&i.ID,
 		&i.Email,
 		&i.FullName,
-		&i.Role,
 		&i.GateID,
 		&i.TokenVersion,
 		&i.IsActive,
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Phone,
+		&i.AvatarObjectKey,
+		&i.Roles,
 	)
 	return i, err
 }
 
 const userByGoogleSubject = `-- name: UserByGoogleSubject :one
-SELECT id, email, full_name, role, gate_id, token_version, is_active, google_sub, created_at, updated_at FROM users WHERE google_sub = $1 FOR UPDATE
+SELECT id, email, full_name, gate_id, token_version, is_active, google_sub, created_at, updated_at, phone, avatar_object_key, roles FROM users WHERE google_sub = $1 FOR UPDATE
 `
 
 func (q *Queries) UserByGoogleSubject(ctx context.Context, googleSub pgtype.Text) (User, error) {
@@ -125,19 +137,21 @@ func (q *Queries) UserByGoogleSubject(ctx context.Context, googleSub pgtype.Text
 		&i.ID,
 		&i.Email,
 		&i.FullName,
-		&i.Role,
 		&i.GateID,
 		&i.TokenVersion,
 		&i.IsActive,
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Phone,
+		&i.AvatarObjectKey,
+		&i.Roles,
 	)
 	return i, err
 }
 
 const userByID = `-- name: UserByID :one
-SELECT id, email, full_name, role, gate_id, token_version, is_active, google_sub, created_at, updated_at FROM users WHERE id = $1 FOR UPDATE
+SELECT id, email, full_name, gate_id, token_version, is_active, google_sub, created_at, updated_at, phone, avatar_object_key, roles FROM users WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) UserByID(ctx context.Context, id pgtype.UUID) (User, error) {
@@ -147,13 +161,15 @@ func (q *Queries) UserByID(ctx context.Context, id pgtype.UUID) (User, error) {
 		&i.ID,
 		&i.Email,
 		&i.FullName,
-		&i.Role,
 		&i.GateID,
 		&i.TokenVersion,
 		&i.IsActive,
 		&i.GoogleSub,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Phone,
+		&i.AvatarObjectKey,
+		&i.Roles,
 	)
 	return i, err
 }

@@ -26,6 +26,15 @@ func (q *Queries) CreateRefresh(ctx context.Context, arg CreateRefreshParams) er
 	return err
 }
 
+const deleteActiveRefresh = `-- name: DeleteActiveRefresh :exec
+DELETE FROM refresh_tokens WHERE user_id = $1 AND revoked_at IS NULL
+`
+
+func (q *Queries) DeleteActiveRefresh(ctx context.Context, userID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteActiveRefresh, userID)
+	return err
+}
+
 const lockRefreshOwner = `-- name: LockRefreshOwner :one
 SELECT u.id FROM users u JOIN refresh_tokens r ON r.user_id = u.id
 WHERE r.token_hash = $1 FOR UPDATE OF u

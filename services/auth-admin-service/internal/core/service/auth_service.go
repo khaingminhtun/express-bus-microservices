@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/khaingminhtun/express-bus-microservices/pkg/httpx"
 	"github.com/khaingminhtun/express-bus-microservices/services/auth-admin-service/internal/core/domain"
 	"github.com/khaingminhtun/express-bus-microservices/services/auth-admin-service/internal/core/ports"
 )
@@ -38,7 +39,7 @@ func canonicalEmail(raw string) (string, error) {
 	email := strings.ToLower(strings.TrimSpace(raw))
 	address, err := mail.ParseAddress(email)
 	if err != nil || address.Address != email {
-		return "", domain.ErrInvalid
+		return "", domain.ValidationField("email", "Enter a valid email address.")
 	}
 	return email, nil
 }
@@ -50,44 +51,49 @@ func (s *AuthService) RequestOTP(ctx context.Context, rawEmail string) error {
 	}
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
 	if err != nil {
-		return err
+		return httpx.Wrap("generate sign-in code", err)
 	}
 	code := fmt.Sprintf("%06d", n)
 	if err := s.otp.StoreOTP(ctx, email, code, otpTTL); err != nil {
-		return err
+		return httpx.Wrap("store sign-in code", err)
 	}
-	return s.email.SendOTP(ctx, email, code)
+	return httpx.Wrap("send sign-in code", s.email.SendOTP(ctx, email, code))
 }
 
-func (s *AuthService) VerifyOTP(ctx context.Context, rawEmail, code, fullName string) (domain.Session, error) {
+func (s *AuthService) VerifyOTP(ctx context.Context, rawEmail, code, fullName, rawPhone string) (domain.Login, error) {
 	email, err := canonicalEmail(rawEmail)
 	if err != nil {
-		return domain.Session{}, err
+		return domain.Login{}, err
+	}
+	phone, err := normalizePhone(rawPhone)
+	if err != nil {
+		return domain.Login{}, err
 	}
 	ok, err := s.otp.ConsumeOTP(ctx, email, code)
 	if err != nil {
-		return domain.Session{}, err
+		return domain.Login{}, httpx.Wrap("consume sign-in code", err)
 	}
 	if !ok {
-		return domain.Session{}, domain.ErrUnauthorized
+		return domain.Login{}, domain.ErrOTPInvalid
 	}
-	return s.login(ctx, email, fullName, "")
+	return s.login(ctx, email, fullName, phone, "")
 }
 
-func (s *AuthService) GoogleLogin(ctx context.Context, idToken string) (domain.Session, error) {
+func (s *AuthService) GoogleLogin(ctx context.Context, idToken string) (domain.Login, error) {
 	identity, err := s.google.Verify(ctx, idToken)
 	if err != nil {
-		return domain.Session{}, err
+		return domain.Login{}, httpx.Wrap("verify Google identity", err)
 	}
 	email, err := canonicalEmail(identity.Email)
 	if err != nil || !identity.EmailVerified || identity.Subject == "" {
-		return domain.Session{}, domain.ErrUnauthorized
+		return domain.Login{}, domain.ErrUnauthorized
 	}
-	return s.login(ctx, email, identity.FullName, identity.Subject)
+	return s.login(ctx, email, identity.FullName, "", identity.Subject)
 }
 
-func (s *AuthService) login(ctx context.Context, email, name, subject string) (domain.Session, error) {
-	var session domain.Session
+func (s *AuthService) login(ctx context.Context, email, name, phone, subject string) (domain.Login, error) {
+	name = strings.TrimSpace(name)
+	var result domain.Login
 	var user domain.User
 	err := s.store.WithinTx(ctx, func(tx ports.Tx) error {
 		var err error
@@ -98,34 +104,43 @@ func (s *AuthService) login(ctx context.Context, email, name, subject string) (d
 			user, err = tx.UserByEmail(email)
 		}
 		if errors.Is(err, domain.ErrNotFound) {
-			name = strings.TrimSpace(name)
-			if name == "" {
-				name = email
-			}
-			user, err = tx.CreateUser(domain.User{Email: email, FullName: name, Role: domain.Passenger, TokenVersion: 1, Active: true, GoogleSub: subject})
+			result.IsNewUser = true
+			user, err = tx.CreateUser(domain.User{
+				Email: email, FullName: name, Phone: phone, Roles: []domain.Role{domain.Passenger},
+				TokenVersion: 1, Active: true, GoogleSub: subject,
+			})
 		}
 		if err != nil {
 			return err
 		}
-		if !user.Active {
+		if !user.Active || (subject != "" && user.GoogleSub != "" && subject != user.GoogleSub) {
 			return domain.ErrUnauthorized
 		}
-		if subject != "" && subject != user.GoogleSub {
-			if user.GoogleSub != "" {
-				return domain.ErrUnauthorized
+		if !result.IsNewUser {
+			previousName, previousPhone, previousSubject := user.FullName, user.Phone, user.GoogleSub
+			fillProfile(&user, name, phone)
+			if subject != "" {
+				user.GoogleSub = subject
 			}
-			user.GoogleSub = subject
-			if err := tx.SaveUser(user); err != nil {
-				return err
+			if user.FullName != previousName || user.Phone != previousPhone || user.GoogleSub != previousSubject {
+				if err := tx.SaveUser(user); err != nil {
+					return err
+				}
 			}
 		}
-		session, err = s.issue(ctx, tx, user)
+		result.Session, err = s.issue(ctx, tx, user)
 		return err
 	})
 	if err != nil {
-		return domain.Session{}, err
+		return domain.Login{}, httpx.Wrap("complete sign-in transaction", err)
 	}
-	return s.finish(ctx, user, session)
+	result.Session, err = s.finish(ctx, user, result.Session)
+	if err != nil {
+		return domain.Login{}, err
+	}
+	result.Roles = user.Roles
+	result.ProfileCompleted = user.ProfileCompleted()
+	return result, nil
 }
 
 func tokenHash(raw string) string {
@@ -135,21 +150,21 @@ func tokenHash(raw string) string {
 
 func (s *AuthService) issue(ctx context.Context, tx ports.Tx, user domain.User) (domain.Session, error) {
 	now := s.now().UTC()
-	access, err := s.signer.SignEd25519(ctx, domain.AccessClaims{Subject: user.ID, Role: user.Role, TokenVersion: user.TokenVersion, IssuedAt: now, ExpiresAt: now.Add(accessTTL)})
+	access, err := s.signer.SignEd25519(ctx, domain.AccessClaims{Subject: user.ID, Roles: user.Roles, GateID: user.GateID, TokenVersion: user.TokenVersion, IssuedAt: now, ExpiresAt: now.Add(accessTTL)})
 	if err != nil {
-		return domain.Session{}, err
+		return domain.Session{}, httpx.Wrap("sign access token", err)
 	}
 	raw := rand.Text()
 	err = tx.CreateRefresh(domain.RefreshToken{Hash: tokenHash(raw), UserID: user.ID, ExpiresAt: now.Add(refreshTTL)})
 	if err != nil {
-		return domain.Session{}, err
+		return domain.Session{}, httpx.Wrap("store refresh session", err)
 	}
 	return domain.Session{AccessToken: access, RefreshToken: raw}, nil
 }
 
 func (s *AuthService) finish(ctx context.Context, user domain.User, session domain.Session) (domain.Session, error) {
 	if err := s.versions.SyncVersion(ctx, user.ID, user.TokenVersion); err != nil {
-		return domain.Session{}, err
+		return domain.Session{}, httpx.Wrap("synchronize session token version", err)
 	}
 	return session, nil
 }
@@ -190,7 +205,7 @@ func (s *AuthService) Refresh(ctx context.Context, raw string) (domain.Session, 
 		return err
 	})
 	if err != nil {
-		return domain.Session{}, err
+		return domain.Session{}, httpx.Wrap("rotate refresh session", err)
 	}
 	session, err = s.finish(ctx, user, session)
 	if err != nil {
@@ -203,7 +218,7 @@ func (s *AuthService) Refresh(ctx context.Context, raw string) (domain.Session, 
 }
 
 func (s *AuthService) Logout(ctx context.Context, raw string) error {
-	return s.store.WithinTx(ctx, func(tx ports.Tx) error {
+	err := s.store.WithinTx(ctx, func(tx ports.Tx) error {
 		token, err := tx.Refresh(tokenHash(raw))
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil
@@ -216,6 +231,7 @@ func (s *AuthService) Logout(ctx context.Context, raw string) error {
 		}
 		return tx.RevokeRefresh(token.Hash, s.now().UTC())
 	})
+	return httpx.Wrap("revoke refresh session", err)
 }
 
 func activeUser(tx ports.Tx, id string) (domain.User, error) {
@@ -223,15 +239,5 @@ func activeUser(tx ports.Tx, id string) (domain.User, error) {
 	if errors.Is(err, domain.ErrNotFound) || (err == nil && !user.Active) {
 		return domain.User{}, domain.ErrUnauthorized
 	}
-	return user, err
-}
-
-func (s *AuthService) Me(ctx context.Context, id string) (domain.User, error) {
-	var user domain.User
-	err := s.store.WithinTx(ctx, func(tx ports.Tx) error {
-		var err error
-		user, err = activeUser(tx, id)
-		return err
-	})
 	return user, err
 }

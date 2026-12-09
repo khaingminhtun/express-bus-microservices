@@ -52,14 +52,16 @@ type RefreshToken struct {
 }
 
 type User struct {
-	ID           pgtype.UUID
-	Email        string
-	FullName     string
-	Role         string
-	GateID       pgtype.UUID
-	TokenVersion int32
-	IsActive     bool
-	GoogleSub    pgtype.Text
-	CreatedAt    pgtype.Timestamptz
-	UpdatedAt    pgtype.Timestamptz
+	ID              pgtype.UUID
+	Email           string
+	FullName        string
+	GateID          pgtype.UUID
+	TokenVersion    int32
+	IsActive        bool
+	GoogleSub       pgtype.Text
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	Phone           pgtype.Text
+	AvatarObjectKey pgtype.Text
+	Roles           []string
 }

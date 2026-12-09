@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -69,25 +70,28 @@ func TestOTPAndRefresh(t *testing.T) {
 	if otp.email != "a@example.org" || len(otp.delivered) != 6 || otp.expires.Sub(otp.now) != 5*time.Minute {
 		t.Fatal("incorrect OTP delivery or lifetime")
 	}
-	_, err = s.VerifyOTP(ctx, otp.email, "wrong", "A")
-	wantError(t, err, domain.ErrUnauthorized)
+	_, err = s.VerifyOTP(ctx, otp.email, "wrong", "A", "09 123 456 789")
+	wantError(t, err, domain.ErrOTPInvalid)
 	otp.now = otp.expires
-	_, err = s.VerifyOTP(ctx, otp.email, otp.delivered, "A")
-	wantError(t, err, domain.ErrUnauthorized)
-	login := func() domain.Session {
+	_, err = s.VerifyOTP(ctx, otp.email, otp.delivered, "A", "09 123 456 789")
+	wantError(t, err, domain.ErrOTPInvalid)
+	login := func() domain.Login {
 		mustOK(t, s.RequestOTP(ctx, otp.email))
-		pair, err := s.VerifyOTP(ctx, otp.email, otp.delivered, "A")
+		pair, err := s.VerifyOTP(ctx, otp.email, otp.delivered, "A", "09 123 456 789")
 		mustOK(t, err)
 		return pair
 	}
 	first := login()
-	_, err = s.VerifyOTP(ctx, otp.email, otp.delivered, "A")
-	wantError(t, err, domain.ErrUnauthorized)
+	_, err = s.VerifyOTP(ctx, otp.email, otp.delivered, "A", "09 123 456 789")
+	wantError(t, err, domain.ErrOTPInvalid)
 	other := login()
 	user, err := store.UserByEmail(otp.email)
 	mustOK(t, err)
-	if first.AccessToken != "signed" || signer.claims.Subject != user.ID || signer.claims.Role != domain.Passenger || signer.claims.TokenVersion != 1 || !signer.claims.ExpiresAt.After(signer.claims.IssuedAt) || versions.values[user.ID] != 1 {
+	if first.AccessToken != "signed" || signer.claims.Subject != user.ID || !slices.Equal(signer.claims.Roles, []domain.Role{domain.Passenger}) || signer.claims.TokenVersion != 1 || !signer.claims.ExpiresAt.After(signer.claims.IssuedAt) || versions.values[user.ID] != 1 {
 		t.Fatal("incorrect access claims or version")
+	}
+	if !first.IsNewUser || other.IsNewUser || !first.ProfileCompleted || user.Phone != "+959123456789" {
+		t.Fatal("incorrect OTP onboarding result")
 	}
 	signer.fail = true
 	_, err = s.Refresh(ctx, first.RefreshToken)
@@ -129,9 +133,9 @@ func TestGoogleLoginAndLogout(t *testing.T) {
 	google.identity.EmailVerified = true
 	session, err := s.GoogleLogin(ctx, "verified")
 	mustOK(t, err)
-	linked, err := s.Me(ctx, user.ID)
+	linked, err := NewProfileService(store, nil, "").Me(ctx, user.ID)
 	mustOK(t, err)
-	if linked.GoogleSub != "sub" || linked.Role != domain.Driver {
+	if linked.GoogleSub != "sub" || !linked.HasRole(domain.Driver) || !linked.HasRole(domain.Passenger) || linked.FullName != "G" || session.IsNewUser || session.ProfileCompleted {
 		t.Fatal("incorrect account link")
 	}
 	google.identity.Email = "changed@test.org"
@@ -150,10 +154,10 @@ func TestGoogleLoginAndLogout(t *testing.T) {
 		t.Fatal("logout left refresh token active")
 	}
 	linked.Active = false
-	mustOK(t, store.SaveUser(linked))
+	mustOK(t, store.SaveUser(linked.User))
 	_, err = s.GoogleLogin(ctx, "verified")
 	wantError(t, err, domain.ErrUnauthorized)
-	_, err = s.Me(ctx, user.ID)
+	_, err = NewProfileService(store, nil, "").Me(ctx, user.ID)
 	wantError(t, err, domain.ErrUnauthorized)
 }
 

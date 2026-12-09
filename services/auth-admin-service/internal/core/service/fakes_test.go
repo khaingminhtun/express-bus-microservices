@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/khaingminhtun/express-bus-microservices/pkg/httpx"
 	"github.com/khaingminhtun/express-bus-microservices/services/auth-admin-service/internal/core/domain"
 	"github.com/khaingminhtun/express-bus-microservices/services/auth-admin-service/internal/core/ports"
 )
@@ -113,6 +114,19 @@ func (m *memoryTx) RevokeAllRefresh(id string, at time.Time) error {
 	return nil
 }
 
+func (m *memoryTx) DeleteActiveRefresh(id string) error {
+	for hash, token := range m.tokens {
+		if token.UserID == id && token.RevokedAt.IsZero() {
+			delete(m.tokens, hash)
+		}
+	}
+	return nil
+}
+
+func (m *memoryTx) HasStaffRevocation(gate, user string, version int64) (bool, error) {
+	return slices.Contains(m.events, fmt.Sprintf("staff_revoked:%s:%s:%d", gate, user, version)), nil
+}
+
 func (m *memoryTx) CreateGate(g domain.Gate) (domain.Gate, error) {
 	g.ID = fmt.Sprintf("gate-%d", len(m.gates)+1)
 	return g, m.SaveGate(g)
@@ -177,14 +191,21 @@ func mustOK(t *testing.T, err error) {
 
 func wantError(t *testing.T, err, target error) {
 	t.Helper()
-	if !errors.Is(err, target) {
-		t.Fatalf("got %v, want %v", err, target)
+	if errors.Is(err, target) {
+		return
 	}
+	var actual, expected *httpx.AppError
+	if errors.As(err, &actual) && errors.As(target, &expected) && actual.Code == expected.Code {
+		return
+	}
+	t.Fatalf("got %v, want %v", err, target)
 }
 
 func seedUser(t *testing.T, s *memoryStore, email string, role domain.Role, gate string) domain.User {
 	t.Helper()
-	u, err := s.CreateUser(domain.User{Email: email, Role: role, GateID: gate, TokenVersion: 1, Active: true})
+	user := domain.User{Email: email, Roles: []domain.Role{domain.Passenger}, GateID: gate, TokenVersion: 1, Active: true}
+	user.AddRole(role)
+	u, err := s.CreateUser(user)
 	mustOK(t, err)
 	return u
 }

@@ -22,13 +22,13 @@ func (t *transaction) Gate(value string) (domain.Gate, error) {
 		return domain.Gate{}, err
 	}
 	row, err := t.q.Gate(t.ctx, key)
-	return mapGate(row), dbError(err)
+	return mapGate(row), dbError("read gate", err)
 }
 
 func (t *transaction) ListGates() ([]domain.Gate, error) {
 	rows, err := t.q.ListGates(t.ctx)
 	if err != nil {
-		return nil, err
+		return nil, dbError("list gates", err)
 	}
 	gates := make([]domain.Gate, 0, len(rows))
 	for _, row := range rows {
@@ -50,7 +50,7 @@ func (t *transaction) CreateGate(g domain.Gate) (domain.Gate, error) {
 		KycObjectKey: g.KYCObjectKey,
 		Status:       string(g.Status),
 	})
-	return mapGate(row), dbError(err)
+	return mapGate(row), dbError("insert gate", err)
 }
 
 func (t *transaction) SaveGate(g domain.Gate) error {
@@ -62,10 +62,11 @@ func (t *transaction) SaveGate(g domain.Gate) error {
 	if err != nil {
 		return err
 	}
-	return updated(t.q.SaveGate(t.ctx, sqlc.SaveGateParams{
+	rows, err := t.q.SaveGate(t.ctx, sqlc.SaveGateParams{
 		ID:         key,
 		Status:     string(g.Status),
 		ReviewedBy: reviewer,
 		ReviewedAt: timestamp(g.ReviewedAt),
-	}))
+	})
+	return updated("update gate", rows, err)
 }

@@ -13,3 +13,6 @@ UPDATE refresh_tokens SET revoked_at = $2 WHERE token_hash = $1;
 
 -- name: RevokeAllRefresh :exec
 UPDATE refresh_tokens SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL;
+
+-- name: DeleteActiveRefresh :exec
+DELETE FROM refresh_tokens WHERE user_id = $1 AND revoked_at IS NULL;

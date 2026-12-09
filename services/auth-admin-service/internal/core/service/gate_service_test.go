@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ func TestGateReview(t *testing.T) {
 			}
 			app := domain.Application{Name: "Gate", Township: "Township", Phone: "123", KYCObjectKey: admin.ID + "/doc"}
 			_, err = s.Register(ctx, owner.ID, app)
-			wantError(t, err, domain.ErrInvalid)
+			wantError(t, err, domain.ErrInvalidKYCKey)
 			app.KYCObjectKey = upload.ObjectKey
 			gate, err := s.Register(ctx, owner.ID, app)
 			mustOK(t, err)
@@ -57,10 +58,10 @@ func TestGateReview(t *testing.T) {
 				t.Fatal("incorrect KYC review")
 			}
 			wantError(t, s.Review(ctx, owner.ID, gate.ID, decision), domain.ErrForbidden)
-			wantError(t, s.Review(ctx, admin.ID, gate.ID, "UNKNOWN"), domain.ErrInvalid)
+			wantError(t, s.Review(ctx, admin.ID, gate.ID, "UNKNOWN"), domain.Validation(nil))
 			store.failAudit = true
 			wantError(t, s.Review(ctx, admin.ID, gate.ID, decision), errInjected)
-			if store.gates[gate.ID].Status != domain.Pending || store.users[owner.ID] != owner || len(store.events) != 0 {
+			if store.gates[gate.ID].Status != domain.Pending || !reflect.DeepEqual(store.users[owner.ID], owner) || len(store.events) != 0 {
 				t.Fatal("partial review committed")
 			}
 			store.failAudit = false
@@ -70,10 +71,10 @@ func TestGateReview(t *testing.T) {
 				t.Fatal("review metadata missing")
 			}
 			if decision == domain.Approve {
-				if reviewed.Status != domain.Approved || store.users[owner.ID].Role != domain.GateOwner || store.users[owner.ID].GateID != gate.ID || len(store.events) != 1 || store.events[0] != "gate_approved:"+gate.ID+":"+owner.ID {
+				if reviewed.Status != domain.Approved || !store.users[owner.ID].HasRole(domain.GateOwner) || !store.users[owner.ID].HasRole(domain.Passenger) || store.users[owner.ID].GateID != gate.ID || len(store.events) != 1 || store.events[0] != "gate_approved:"+gate.ID+":"+owner.ID {
 					t.Fatal("incomplete approval")
 				}
-			} else if reviewed.Status != domain.Rejected || store.users[owner.ID] != owner || len(store.events) != 0 {
+			} else if reviewed.Status != domain.Rejected || !reflect.DeepEqual(store.users[owner.ID], owner) || len(store.events) != 0 {
 				t.Fatal("incorrect rejection")
 			}
 			wantError(t, s.Review(ctx, admin.ID, gate.ID, decision), domain.ErrConflict)

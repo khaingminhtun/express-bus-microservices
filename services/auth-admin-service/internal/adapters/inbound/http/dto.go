@@ -1,36 +1,63 @@
 package httpapi
 
 import (
-	"encoding/json"
-	"io"
+	"errors"
 	"net/http"
+	"reflect"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-playground/validator/v10"
+	"github.com/khaingminhtun/express-bus-microservices/pkg/httpx"
 	"github.com/khaingminhtun/express-bus-microservices/services/auth-admin-service/internal/core/domain"
 )
 
 func (h *handlers) decode(r *http.Request, dst any) error {
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return domain.ErrInvalid
-	}
-	if err := dec.Decode(new(any)); err != io.EOF {
-		return domain.ErrInvalid
+	if err := httpx.DecodeJSON(r, dst); err != nil {
+		return err
 	}
 	if err := h.validate.Struct(dst); err != nil {
-		return domain.ErrInvalid
+		var fields validator.ValidationErrors
+		if !errors.As(err, &fields) {
+			return httpx.Wrap("validate request DTO", err)
+		}
+		details := make(map[string]string, len(fields))
+		typ := reflect.TypeOf(dst).Elem()
+		for _, failure := range fields {
+			field, _ := typ.FieldByName(failure.StructField())
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			details[name] = validationMessage(failure)
+		}
+		return domain.Validation(details)
 	}
 	return nil
+}
+
+func validationMessage(failure validator.FieldError) string {
+	switch failure.Tag() {
+	case "required":
+		return "This field is required."
+	case "email":
+		return "Enter a valid email address."
+	case "len", "numeric":
+		return "Enter the six-digit sign-in code."
+	case "gt":
+		return "Enter a number greater than zero."
+	case "oneof":
+		return "Choose one of: " + failure.Param() + "."
+	default:
+		return "Enter a valid value."
+	}
 }
 
 func (h *handlers) pathID(r *http.Request, name string) (string, error) {
 	id := chi.URLParam(r, name)
 	if err := h.validate.Var(id, "uuid"); err != nil {
-		return "", domain.ErrInvalid
+		fields := map[string]string{"gateID": "gate_id", "userID": "user_id"}
+		return "", domain.ValidationField(fields[name], "Enter a valid UUID.")
 	}
-	return id, nil
+	return strings.ToLower(id), nil
 }
 
 type otpRequest struct {
@@ -40,7 +67,14 @@ type otpVerification struct {
 	Email    string `json:"email" validate:"required,email"`
 	Code     string `json:"code" validate:"required,len=6,numeric"`
 	FullName string `json:"full_name"`
+	Phone    string `json:"phone"`
 }
+type profileRequest struct {
+	FullName        *string `json:"full_name"`
+	Phone           *string `json:"phone"`
+	AvatarObjectKey *string `json:"avatar_object_key"`
+}
+
 type googleRequest struct {
 	IDToken string `json:"id_token" validate:"required"`
 }
@@ -60,6 +94,7 @@ type applicationRequest struct {
 type staffRequest struct {
 	Email    string      `json:"email" validate:"required,email"`
 	FullName string      `json:"full_name" validate:"required"`
+	Phone    string      `json:"phone" validate:"required"`
 	Role     domain.Role `json:"role" validate:"oneof=GATE_OFFICER DRIVER"`
 }
 type decisionRequest struct {
@@ -96,12 +131,33 @@ func sessionDTO(s domain.Session, err error) (any, error) {
 	return map[string]string{"access_token": s.AccessToken, "refresh_token": s.RefreshToken}, nil
 }
 
+func loginDTO(login domain.Login, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"access_token": login.AccessToken, "refresh_token": login.RefreshToken,
+		"is_new_user": login.IsNewUser, "roles": login.Roles, "profile_completed": login.ProfileCompleted,
+	}, nil
+}
+
+func profileDTO(p domain.Profile, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"id": p.ID, "email": p.Email, "full_name": p.FullName, "phone": p.Phone,
+		"avatar_url": p.AvatarURL, "roles": p.Roles, "gate_id": p.GateID,
+		"profile_completed": p.ProfileCompleted(), "created_at": p.CreatedAt,
+	}, nil
+}
+
 func userDTO(u domain.User, err error) (any, error) {
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"id": u.ID, "email": u.Email, "full_name": u.FullName, "role": u.Role,
+		"id": u.ID, "email": u.Email, "full_name": u.FullName, "roles": u.Roles, "phone": u.Phone,
 		"gate_id": u.GateID, "is_active": u.Active,
 	}, nil
 }

@@ -41,9 +41,14 @@ func (s *Signer) SignEd25519(ctx context.Context, c domain.AccessClaims) (string
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	roles := make([]string, len(c.Roles))
+	for i, role := range c.Roles {
+		roles[i] = string(role)
+	}
 	claims := jwtauth.Claims{
 		RegisteredClaims: jwt.RegisteredClaims{Subject: c.Subject, IssuedAt: jwt.NewNumericDate(c.IssuedAt), ExpiresAt: jwt.NewNumericDate(c.ExpiresAt)},
-		Role:             string(c.Role),
+		Roles:            roles,
+		GateID:           c.GateID,
 		TokenVersion:     &c.TokenVersion,
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims).SignedString(s.key)

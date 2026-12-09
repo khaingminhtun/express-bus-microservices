@@ -9,32 +9,29 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/khaingminhtun/express-bus-microservices/pkg/httpx"
 )
 
 type BrevoSender struct {
 	apiKey, from string
-	log          *slog.Logger
 	client       *http.Client
 }
 
-func NewBrevoSender(apiKey, from string, logger *slog.Logger) (*BrevoSender, error) {
+func NewBrevoSender(apiKey, from string) (*BrevoSender, error) {
 	if apiKey != "" && from == "" {
 		return nil, errors.New("missing Brevo sender email")
-	}
-	if logger == nil {
-		logger = slog.Default()
 	}
 	return &BrevoSender{
 		apiKey: apiKey,
 		from:   from,
-		log:    logger,
 		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
 }
 
 func (s *BrevoSender) SendOTP(ctx context.Context, email, code string) error {
 	if s.apiKey == "" {
-		s.log.InfoContext(ctx, "Development email OTP", "email", email, "code", code)
+		slog.InfoContext(ctx, "local dev OTP", "email", email, "code", code)
 		return nil
 	}
 	type address struct {
@@ -47,17 +44,17 @@ func (s *BrevoSender) SendOTP(ctx context.Context, email, code string) error {
 		"textContent": "Your sign-in code is " + code + ".",
 	})
 	if err != nil {
-		return err
+		return httpx.Wrap("encode email payload", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.brevo.com/v3/smtp/email", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return httpx.Wrap("build Brevo email request", err)
 	}
 	req.Header.Set("api-key", s.apiKey)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return err
+		return httpx.Wrap("send Brevo email request", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

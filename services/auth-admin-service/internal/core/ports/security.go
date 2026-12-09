@@ -8,12 +8,14 @@ import (
 )
 
 type Signer interface {
-	// SignEd25519 issues an EdDSA JWT with sub, role, tv, iat and exp.
+	// SignEd25519 issues an EdDSA JWT with sub, roles, gate_id, tv, iat and exp.
 	SignEd25519(context.Context, domain.AccessClaims) (string, error)
 }
 type OTPStore interface {
+	// StoreOTP enforces the issuance cooldown and can return OTP_RATE_LIMITED.
 	StoreOTP(ctx context.Context, email, code string, ttl time.Duration) error
 	// ConsumeOTP atomically validates an unexpired code and deletes it on success.
+	// It can return OTP_RATE_LIMITED when the attempt budget is exhausted.
 	ConsumeOTP(ctx context.Context, email, code string) (bool, error)
 }
 type Versions interface {

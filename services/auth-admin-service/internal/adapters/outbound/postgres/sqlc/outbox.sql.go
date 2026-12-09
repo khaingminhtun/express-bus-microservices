@@ -31,3 +31,32 @@ func (q *Queries) Enqueue(ctx context.Context, arg EnqueueParams) error {
 	)
 	return err
 }
+
+const hasStaffRevocation = `-- name: HasStaffRevocation :one
+SELECT EXISTS (
+    SELECT 1 FROM outbox_events
+    WHERE topic = $1::text
+      AND payload->'payload'->>'gate_id' = $2::text
+      AND payload->'payload'->>'user_id' = $3::text
+      AND payload->'payload'->>'token_version' = $4::text
+)
+`
+
+type HasStaffRevocationParams struct {
+	Topic        string
+	GateID       string
+	UserID       string
+	TokenVersion string
+}
+
+func (q *Queries) HasStaffRevocation(ctx context.Context, arg HasStaffRevocationParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasStaffRevocation,
+		arg.Topic,
+		arg.GateID,
+		arg.UserID,
+		arg.TokenVersion,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

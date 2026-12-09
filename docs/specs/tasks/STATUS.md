@@ -38,6 +38,30 @@ Task 1.5 verification passed against local PostgreSQL `auth_db` and Redis DB 0. 
 
 Direct requests to `127.0.0.1:4001` returned 200 for health, 204 for the OTP request, 200 for verification, and 200 for authenticated `/api/v1/auth/me` with the expected passenger identity. The API exited with status 0 on SIGTERM.
 
+### Multi-role onboarding and profile management
+
+- [x] Phase 1 upgrade — Multi-role JWTs and user records, OTP and Google onboarding, profile and avatar endpoints, and gate staff assignment and revocation
+
+Goose migration 3 preserves existing names and roles and adds `PASSENGER` to every account. Apply it before running the updated auth service. OTP and Google login fill missing profile fields. Authenticated users can update them with `PATCH /api/v1/auth/profile`. Avatar upload links expire after 10 minutes and support JPEG, PNG, WebP, GIF, and AVIF images up to 5 MiB.
+
+Shared package vet and race tests, auth service vet and race tests, `sqlc vet`, and auth lint passed. Integration tests applied Goose from the previous schema and used PostgreSQL and Redis DB 0 to verify profile updates, phone conflicts, role assignment, and revocation. Compose created `user-avatars`. A live RustFS check verified dashboard browser preflight and a presigned PUT and GET round trip. Configure `RUSTFS_CORS_ALLOWED_ORIGINS` in the root Compose environment and use a client-reachable `RUSTFS_ENDPOINT` for signing. [RustFS CORS configuration](https://docs.rustfs.com/en/administration/cors)
+
+### HTTP responses and error handling
+
+- [x] Phase 1 upgrade — Shared `pkg/httpx` response envelopes, request correlation, panic recovery, and auth error handling
+
+Auth success responses carry `message`, `data`, and `meta.request_id`. Actions that previously returned 204 now return 200 with `data: null`. Error responses carry a stable code and a safe message, with field details where applicable. Internal logs retain operation labels, cause types, and SQLSTATE. Recovery also captures a stack. Provider error text and panic payloads stay out of logs and client responses.
+
+OTP requests have a one-minute cooldown per email, and a code is blocked after five failed verification attempts. Local development with delivery disabled can read the code from Redis DB 0.
+
+Shared package vet and race tests, auth service vet and race tests, and lint for `pkg/httpx` and `auth-admin-service` passed. PostgreSQL and Redis integration tests verified request ID correlation, stable error codes, OTP throttling, and a generic 500 response for a forced database failure.
+
+### Local auth smoke test
+
+- [x] `scripts/smoke-test-auth.sh` passed all 15 Phase 1 endpoint checks on two consecutive runs against the local service. The checks cover PostgreSQL migration 3, OTP login through Redis, both RustFS uploads, gate approval, staff revocation, and refresh rejection after logout.
+
+The script flushes the local Compose Redis DB 0 and reuses the three dedicated test accounts. It retains the test database records and uploaded objects for inspection.
+
 ## Service configuration and Docker layout
 
 The auth service owns its local environment template and root-context Go 1.26 Docker build. The root environment files hold shared Compose infrastructure settings. The `services` profile enables auth with internal dependency hostnames and read-only mounted JWT keys. The default Compose service list remains infrastructure-only.
