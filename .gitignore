@@ -1,4 +1,5 @@
-.env
+# Local environment files at the root and under services/*.
+**/.env
 *.pem
 *.key
 bin/

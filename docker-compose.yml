@@ -147,6 +147,36 @@ services:
       <<: *healthcheck-defaults
       test: ["CMD", "kong", "health"]
 
+  auth-admin-service:
+    profiles: ["services"]
+    build:
+      context: .
+      dockerfile: services/auth-admin-service/Dockerfile
+    env_file:
+      - ./services/auth-admin-service/.env
+    environment:
+      PG_CORE_HOST: pg-core
+      PG_CORE_PORT: "5432"
+      REDIS_URL: redis://redis:6379/0
+      NATS_URL: nats://nats:4222
+      RUSTFS_ENDPOINT: http://rustfs:9000
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt-private.pem
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
+    volumes:
+      - ./keys:/run/secrets:ro
+    networks:
+      - service_net
+      - data_net
+    depends_on:
+      pg-core:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+
 networks:
   edge_net:
     driver: bridge
