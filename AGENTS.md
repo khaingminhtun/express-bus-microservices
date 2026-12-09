@@ -22,6 +22,9 @@ This file defines the mandatory rules for all AI Coding Agents working on `expre
   - `Redis`: DB 0 (Auth OTP, `tv:<user_id>`, Rate Limit) | DB 1 (15-min Seat Lock) | DB 2 (Live Bus GEO)
   - `NATS JetStream`: Stream `LOGISTICS`, Subjects `logistics.>`
   - `Object Storage`: RustFS (Dev) / Cloudflare R2 (Prod) — S3 Presigned URLs only
+- Every microservice under `services/<name>/` must include its own tracked `.env.example`, gitignored local `.env`, and multi-stage `Dockerfile`. Keep root `.env` and `.env.example` limited to shared Docker Compose infrastructure settings.
+- Build service Dockerfiles with the repository root (`.`) as the build context so `go.work` and `pkg/*` resolve. Compile Go binaries with `CGO_ENABLED=0` and `-ldflags="-s -w"`.
+- Whenever a new microservice is added under `services/<name>/`, add its folder name to `strategy.matrix.service` in both jobs in `.github/workflows/pipeline.yml`.
 
 ---
 

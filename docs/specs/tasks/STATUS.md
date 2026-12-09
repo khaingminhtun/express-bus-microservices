@@ -38,6 +38,12 @@ Task 1.5 verification passed against local PostgreSQL `auth_db` and Redis DB 0. 
 
 Direct requests to `127.0.0.1:4001` returned 200 for health, 204 for the OTP request, 200 for verification, and 200 for authenticated `/api/v1/auth/me` with the expected passenger identity. The API exited with status 0 on SIGTERM.
 
+## Service configuration and Docker layout
+
+The auth service owns its local environment template and root-context Go 1.26 Docker build. The root environment files hold shared Compose infrastructure settings. The `services` profile enables auth with internal dependency hostnames and read-only mounted JWT keys. The default Compose service list remains infrastructure-only.
+
+Compose configuration validation passed with the default profile and with `services` enabled. The Docker build produced `auth-admin-service:dev`. Go vet and the unit race tests passed across all workspace modules. The existing auth integration tests could not connect to PostgreSQL at `127.0.0.1:5432`.
+
 ## Roadmap
 
 - [x] Phase 1 — `auth-admin-service` (`:4001`, `auth_db`)
